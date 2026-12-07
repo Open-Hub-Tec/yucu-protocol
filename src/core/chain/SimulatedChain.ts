@@ -5,10 +5,11 @@
  * Todo lo que devuelve lleva source: 'simulated' para que la UI muestre <DemoBadge />.
  * No toca la red, no guarda llaves y no mueve dinero.
  */
-import { attestationValue, contentHash, sha256, subjectFor } from '../attestations/ids';
+import { attestationValue, contentHash, isSubjectKind, sha256, subjectFor } from '../attestations/ids';
 import type { JsonValue } from '../attestations/ids';
 import type {
   AttestRequest,
+  AttestationSubject,
   AttestationList,
   AttestationPort,
   AttestationRecord,
@@ -344,15 +345,34 @@ function assertPublicAddress(value: string, label: string): void {
   }
 }
 
+/**
+ * Sujeto de la petición: `subject`, o el atajo `lotCode` (tipo `lot`). Exactamente uno de los dos.
+ */
+function attestationSubjectOf(req: AttestRequest): AttestationSubject {
+  const hasSubject = req.subject !== undefined;
+  const hasLot = req.lotCode !== undefined;
+  if (hasSubject === hasLot) {
+    throw new Error('Indica el sujeto de la atestación: usa subject o lotCode, no los dos.');
+  }
+  if (hasLot) {
+    if (typeof req.lotCode !== 'string' || req.lotCode.trim() === '') throw new Error('Falta el código del lote.');
+    return { kind: 'lot', value: req.lotCode };
+  }
+  const subject = req.subject as AttestationSubject;
+  if (!subject || typeof subject !== 'object' || !isSubjectKind(subject.kind)) {
+    throw new Error('El tipo de sujeto no es válido: usa un tipo del núcleo o <espacio>.<tipo> en minúsculas.');
+  }
+  if (typeof subject.value !== 'string' || subject.value.trim() === '') throw new Error('Falta el valor del sujeto.');
+  return { kind: subject.kind, value: subject.value };
+}
+
 function assertAttestRequest(req: AttestRequest, now: number): void {
   if (!req || typeof req !== 'object') throw new Error('Faltan los datos de la atestación.');
   if (typeof req.schemaId !== 'string' || req.schemaId.trim() === '') {
     throw new Error('Falta el esquema de la atestación.');
   }
   assertPublicAddress(req.issuer, 'El emisor');
-  if (typeof req.lotCode !== 'string' || req.lotCode.trim() === '') {
-    throw new Error('Falta el código del lote.');
-  }
+  attestationSubjectOf(req);
   if (req.recipient !== undefined) assertPublicAddress(req.recipient, 'La cuenta destinataria');
   if (req.refUid !== undefined && !HEX_32.test(req.refUid)) {
     throw new Error('La referencia debe ser un UID de 32 bytes en hexadecimal.');
@@ -396,10 +416,12 @@ export class SimulatedAttestations implements AttestationPort {
       throw new Error('La atestación de referencia no existe.');
     }
     const salt = crypto.getRandomValues(new Uint8Array(16));
-    const subjectRef = await subjectFor('lot', req.lotCode);
+    const subject = attestationSubjectOf(req);
+    const subjectRef = await subjectFor(subject.kind, subject.value);
     const dataHash = await contentHash(req.content, salt);
     const value = attestationValue(subjectRef, dataHash, req.refUid);
-    return demoTx(`Emitir una atestación de ${req.schemaId} sobre el lote ${req.lotCode}.`, {
+    const about = subject.kind === 'lot' ? `el lote ${subject.value}` : `${subject.kind} ${subject.value}`;
+    return demoTx(`Emitir una atestación de ${req.schemaId} sobre ${about}.`, {
       op: 'attest',
       req: { ...req, content: structuredClone(req.content) },
       salt: Array.from(salt),
@@ -417,7 +439,8 @@ export class SimulatedAttestations implements AttestationPort {
     const { req } = payload;
     assertAttestRequest(req, this.now());
     const salt = Uint8Array.from(payload.salt);
-    const subjectRef = await subjectFor('lot', req.lotCode);
+    const subject = attestationSubjectOf(req);
+    const subjectRef = await subjectFor(subject.kind, subject.value);
     const dataHash = await contentHash(req.content, salt);
     if (subjectRef !== payload.subjectRef || dataHash !== payload.dataHash) {
       throw new Error('La transacción preparada no coincide con los datos que se van a enviar.');
@@ -492,9 +515,17 @@ export class SimulatedAttestations implements AttestationPort {
     };
   }
 
-  async listForLot(lotCode: string, start?: number, limit?: number): Promise<AttestationList> {
-    const subjectRef = await subjectFor('lot', lotCode);
+  async listForSubject(subject: AttestationSubject, start?: number, limit?: number): Promise<AttestationList> {
+    if (!subject || !isSubjectKind(subject.kind)) {
+      throw new Error('El tipo de sujeto no es válido: usa un tipo del núcleo o <espacio>.<tipo> en minúsculas.');
+    }
+    const subjectRef = await subjectFor(subject.kind, subject.value);
     return this.listBy(this.bySubject, subjectRef, start, limit);
+  }
+
+  /** @deprecated Usa listForSubject({ kind: 'lot', value: lotCode }). */
+  async listForLot(lotCode: string, start?: number, limit?: number): Promise<AttestationList> {
+    return this.listForSubject({ kind: 'lot', value: lotCode }, start, limit);
   }
 
   async listForIssuer(issuerAddress: string, start?: number, limit?: number): Promise<AttestationList> {

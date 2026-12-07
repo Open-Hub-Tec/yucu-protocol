@@ -8,7 +8,7 @@
  *  - SimulatedChain (demostración, ya existe): marca todo con source 'simulated'.
  *  - Implementaciones reales: las construyen los estudiantes en las issues de la Wave.
  */
-import type { JsonValue } from '../attestations/ids';
+import type { JsonValue, SubjectKind } from '../attestations/ids';
 
 /** De dónde viene un resultado. Si es 'simulated', la UI debe mostrar <DemoBadge />. */
 export type ChainSource = 'testnet' | 'simulated';
@@ -151,14 +151,29 @@ export interface LotRegistryPort {
  */
 export type AttestationContent = Record<string, JsonValue>;
 
+/** Sujeto de una atestación: tipo y valor (ATTESTATION_SPEC.md §2). */
+export interface AttestationSubject {
+  kind: SubjectKind;
+  value: string;
+}
+
 /** Datos que la persona quiere atestuar. El puerto nunca recibe llaves privadas. */
 export interface AttestRequest {
   /** Esquema registrado (p. ej. 'origen-comunitario', 'consentimiento'). */
   schemaId: string;
   /** Dirección pública de quien emite (G...), nunca su nombre. */
   issuer: string;
-  /** Código del lote o de la pieza; con él se calcula `subject_ref` (ADR-005 D3). */
-  lotCode: string;
+  /**
+   * De qué trata la atestación: un tipo de sujeto (núcleo o con espacio de nombres, p. ej.
+   * `cred` o `tecnm.constancia`) y su valor. Con él se calcula `subject_ref` (ADR-005 D3).
+   * Da exactamente uno: `subject` o `lotCode`.
+   */
+  subject?: AttestationSubject;
+  /**
+   * @deprecated Atajo de `subject: { kind: 'lot', value: lotCode }`. Se mantiene para no romper
+   * las pantallas actuales; el código nuevo usa `subject`.
+   */
+  lotCode?: string;
   /** Contenido permitido por el manifiesto del esquema, sin datos personales. */
   content: AttestationContent;
   /** Momento (ms) en que deja de valer. Opcional; al preparar debe ser futuro. */
@@ -218,6 +233,8 @@ export interface AttestationPort {
     source: ChainSource;
   }>;
   /** Lista BySubject en orden de emisión. `start` es el índice inicial y `limit` el máximo de items. */
+  listForSubject(subject: AttestationSubject, start?: number, limit?: number): Promise<AttestationList>;
+  /** @deprecated Atajo de `listForSubject({ kind: 'lot', value: lotCode })`. */
   listForLot(lotCode: string, start?: number, limit?: number): Promise<AttestationList>;
   /** Lista ByAttester para el historial de la consola (ADR-005 D2). */
   listForIssuer(issuerAddress: string, start?: number, limit?: number): Promise<AttestationList>;
