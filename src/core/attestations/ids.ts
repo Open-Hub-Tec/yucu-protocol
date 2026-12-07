@@ -2,7 +2,20 @@
  * Yucu attestation *content* conventions (ADR-005 D3, ADR-007 D1).
  * Attest Protocol alone computes schema_uid and attestation uid; these helpers do not.
  */
-export type SubjectKind = 'lot' | 'item' | 'addr' | 'sale';
+/** Core subject kinds, defined by this specification (ATTESTATION_SPEC.md §2). */
+export const CORE_SUBJECT_KINDS = ['lot', 'item', 'addr', 'sale', 'doc', 'org', 'event', 'cred'] as const;
+export type CoreSubjectKind = (typeof CORE_SUBJECT_KINDS)[number];
+/** A third-party kind is `<namespace>.<kind>`, e.g. `tecnm.constancia`. Core kinds never contain a dot. */
+export type NamespacedSubjectKind = `${string}.${string}`;
+export type SubjectKind = CoreSubjectKind | NamespacedSubjectKind;
+
+const NAMESPACED_KIND = /^[a-z][a-z0-9-]{1,31}\.[a-z][a-z0-9-]{1,31}$/;
+
+/** True when `kind` is a core kind or a well-formed namespaced kind. No trimming or case folding. */
+export function isSubjectKind(kind: unknown): kind is SubjectKind {
+  return typeof kind === 'string' &&
+    ((CORE_SUBJECT_KINDS as readonly string[]).includes(kind) || NAMESPACED_KIND.test(kind));
+}
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 const utf8 = new TextEncoder();
@@ -43,8 +56,8 @@ export function canonicalJson(value: JsonValue): string {
 
 /** hash of UTF-8 literal '<kind>:<value>'; no trimming or Unicode normalization. */
 export async function subjectFor(kind: SubjectKind, value: string): Promise<string> {
-  if (!(['lot', 'item', 'addr', 'sale'] as string[]).includes(kind)) {
-    throw new TypeError('Unknown subject prefix');
+  if (!isSubjectKind(kind)) {
+    throw new TypeError('Unknown subject kind: use a core kind or <namespace>.<kind> in lowercase');
   }
   if (typeof value !== 'string' || value.length === 0) throw new TypeError('Subject value is required');
   return sha256(utf8.encode(`${kind}:${value}`));
