@@ -70,7 +70,7 @@ Reglas:
 | `/api/escrow/*` | ❌ No existe | Proxy de Trustless Work; devuelve XDR sin firmar | #96 |
 | `/api/payout/*` | ❌ No existe | Proxy del sandbox de Etherfuse; no guarda datos personales | #146 |
 | `GET /api/auth` · `POST /api/auth` | ❌ No existe | Reto SEP-10 y sesión corta | #157 |
-| `/api/catalog/*` · `/api/profile` | ❌ No existe | Catálogo público, escritura con sesión, borrar perfil | #156 |
+| `/api/catalog/*` · `/api/profile` | ✅ Existen (#156) | Lectura pública y escritura con sesión (#157); borrado del perfil | #156 |
 | `/api/v1/*` | 🔴 Responde valores inventados | `501` o `source: 'simulated'` | #106 |
 | Servidor MCP | ❌ No existe | Junto a `server.ts`, usa `AttestationPort` | #166 |
 
@@ -138,6 +138,8 @@ Todas van en `.env` (ignorado por git) y aparecen en `.env.example` **sin valore
 | `ETHERFUSE_API_KEY` | Sandbox de Etherfuse | #146 | Production y Preview |
 | Llave que firma el reto SEP-10 y secreto de la sesión | De la plataforma | #157 | Solo Production, *Sensitive* |
 | Cadena de conexión de PostgreSQL | Base de datos. En Vercel, la que usa *pooling* (cada función abre su conexión) | #156 | Production (y Preview si hay una base de pruebas) |
+| `PRODUCTION_DATABASE_URL` | Cadena de conexión de Production. La semilla solo la usa con `--production` | #156 | Solo Production, *Sensitive* |
+| `FOTOS_RUTA` | Carpeta del almacén de fotos de los lotes (fuera de PostgreSQL) | #156 | Production y Preview |
 | `APP_URL` | Dirección pública; si falta, la que da Vercel | #170 | La pone Vercel |
 
 * Si falta una variable que tu ruta necesita, responde 503 con un mensaje claro (sección 4). No dejes que el servidor se caiga al arrancar.
@@ -175,7 +177,64 @@ Fase 2 (testnet): #96 escrow · #146 retiro SPEI · #166 MCP (necesita #141)
 
 #170, #106 y #154 no dependen de nadie: son buenas para empezar. Las demás pueden avanzar con la versión en memoria del almacén (sección 5) y cambiar a PostgreSQL cuando se fusione #156.
 
-## 9. Lista para tu PR del servidor
+## 9. Base de datos y semilla (#156)
+
+`#156` eligió **PostgreSQL normal, autoalojable** (cualquier PostgreSQL sirve: Docker en tu
+computadora, un servidor del TecNM o un proveedor gestionado). Con Supabase u otro proveedor que
+traiga API pública, esa API queda **apagada** y ninguna llave del proveedor va al código del
+teléfono. El controlador es `pg` y las migraciones son archivos SQL numerados en
+`src/server/db/migrations/`, aplicados por `src/server/db/migrate.ts` (sin herramienta externa).
+
+### 9.1 Puesta en marcha (desarrollo)
+
+```bash
+# 1. PostgreSQL local, por ejemplo con Docker:
+docker run --name yucu-db -e POSTGRES_PASSWORD=yucu -e POSTGRES_DB=yucu -p 5432:5432 -d postgres:16
+
+# 2. Cadena de conexión en .env (el archivo real nunca entra al repositorio):
+#    DATABASE_URL="postgres://postgres:yucu@localhost:5432/yucu"
+
+# 3. Tablas:
+npm run db:migrate
+```
+
+Sin `DATABASE_URL`, el servidor arranca igual con el catálogo en memoria (datos de demostración,
+`source: 'simulated'`) y lo avisa en la consola.
+
+### 9.2 Semilla de grupos y promotoras (mantenedor)
+
+Durante el piloto, el mantenedor da de alta grupos y promotoras; una pantalla de administración
+queda para después.
+
+1. Copia `src/server/db/seed.ejemplo.json` a `semilla.json` en la raíz del proyecto. Git lo ignora:
+   el archivo real nunca entra al repositorio.
+2. Llena `semilla.json` con los grupos (prefijo de folio, nombre del grupo, código de municipio del
+   INEGI y, si existe, la cuenta comunitaria en `G...`) y las promotoras (dirección pública `G...`
+   y el prefijo de su grupo). El único nombre es el del grupo: nunca escribas nombres de personas,
+   teléfonos ni llaves.
+3. Corre `npm run db:seed`. También puedes indicar otro archivo:
+   `npm run db:seed -- --archivo /ruta/a/semilla.json`.
+4. Vuelve a correrlo cuando agregues grupos o promotoras: lo que ya existía se queda como estaba
+   (`ON CONFLICT DO NOTHING`), así que no se duplica nada.
+
+Reglas del script:
+
+* Solo acepta direcciones públicas que empiezan con `G...`. Nunca genera, pide ni guarda llaves.
+* Si el archivo trae algo que empieza con `S` y parece una llave secreta, se detiene sin escribir nada.
+* Contra Production usa `PRODUCTION_DATABASE_URL` y exige `--production`
+  (`npm run db:seed -- --production`); sin esa bandera se rehúsa.
+
+### 9.3 Fotos y borrado
+
+Las fotos de los lotes van a la carpeta de `FOTOS_RUTA` (almacén de archivos, no PostgreSQL). El
+teléfono quita los metadatos y calcula el SHA-256; el servidor recalcula el hash al recibir la
+foto y la rechaza si no coincide con el `foto_sha256` del lote o si todavía trae GPS.
+
+`DELETE /api/catalog/perfil` borra el perfil de la artesana, sus productos y sus fotos. **Lo que ya
+está en la cadena no se puede borrar**, y por eso ahí no se guardan datos personales. El resto de las
+reglas, tablas y decisiones pendientes están en [`BASE_DE_DATOS.md`](./BASE_DE_DATOS.md).
+
+## 10. Lista para tu PR del servidor
 
 - [ ] Tus rutas están en su archivo de `src/server/routes/`, no sueltas en `server.ts`.
 - [ ] Errores con la forma `{ error, code? }` y el código HTTP de la sección 4.
