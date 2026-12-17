@@ -4,6 +4,7 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { legacyRoutes } from "./src/server/routes/legacy";
+import { createChainRoutes } from "./src/server/routes/chain";
 
 const app = express();
 const PORT = 3000;
@@ -1153,6 +1154,7 @@ app.post("/api/transcribe-audio", async (req: Request, res: Response) => {
 
 // Rutas /api/v1/* (#106): viven en src/server/routes/legacy.ts
 app.use("/api/v1", legacyRoutes);
+app.use("/api/chain", createChainRoutes());
 
 
 async function startServer() {

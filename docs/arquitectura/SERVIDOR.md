@@ -64,7 +64,7 @@ Reglas:
 | `POST /api/chat` | 🟡 Llama a Gemini; a veces inventa | Detrás del puerto de IA, sin inventar | #154 |
 | `POST /api/analyze-image` | 🟡 Llama a Gemini; diagnósticos fijos sin llave | Puerto de IA; solo con consentimiento | #154 · #107 |
 | `POST /api/transcribe-audio` | 🟡 Llama a Gemini; transcripción "verificada" falsa | Puerto de IA; el audio no se guarda | #154 · #107 |
-| `POST /api/chain/lots/prepare` | ❌ No existe | Prepara `register_lot` sin firmar; el certificador cofirma | #92 |
+| `POST /api/chain/lots/prepare` | 🟡 Lista con almacén en memoria (falta PostgreSQL, #156) | Prepara `register_lot` sin firmar; el certificador cofirma | #92 |
 | `POST /api/chain/submit` | ❌ No existe | Fee-bump patrocinado con lista blanca | #94 |
 | Alta de cuenta con reserva patrocinada | ❌ No existe | La firma una promotora o grupo dado de alta | #94 |
 | `/api/escrow/*` | ❌ No existe | Proxy de Trustless Work; devuelve XDR sin firmar | #96 |
@@ -132,6 +132,7 @@ Todas van en `.env` (ignorado por git) y aparecen en `.env.example` **sin valore
 | `GEMINI_API_KEY` | Llave de la IA. Gratuita = solo datos inventados (ADR-006, D1) | #154 | Production y Preview |
 | `AI_PROVIDER` | `gemini` o `simulated` | #154 | Production y Preview |
 | `STELLAR_CERTIFIER_SECRET` | Llave del certificador de `lot_passport` (de la plataforma) | #92 | Solo Production, *Sensitive* |
+| `LOT_PREPARE_MAX_PER_DAY` | Registros de lote que puede preparar una productora por día (por omisión, 10) | #92 | Production y Preview |
 | Llave de la cuenta patrocinadora | Paga comisiones y reservas (nombre lo propone #94) | #94 | Solo Production, *Sensitive* |
 | `SPONSOR_MAX_FEE`, `SPONSOR_MAX_TX_PER_DAY`, `SPONSOR_MAX_ACCOUNTS_PER_DAY` | Topes del patrocinio | #94 | Production y Preview |
 | Llave de la API de Trustless Work | Cada equipo usa la suya | #96 | Production y Preview |
