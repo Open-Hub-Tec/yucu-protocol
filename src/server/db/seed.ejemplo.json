@@ -1,0 +1,26 @@
+{
+  "_aviso": "Ejemplo de archivo de semilla con datos inventados. El archivo real se llama semilla.json y vive FUERA del repositorio (git lo ignora). Nunca escribas nombres de personas, teléfonos ni llaves: las promotoras van como direcciones públicas G... y el único nombre es el del grupo.",
+  "grupos": [
+    {
+      "prefijo": "DEMO",
+      "nombre": "Grupo de Prueba 1",
+      "municipio": "20043",
+      "cuenta_comunitaria": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "prefijo": "PRUEBA",
+      "nombre": "Grupo de Prueba 2",
+      "municipio": "20023"
+    }
+  ],
+  "promotoras": [
+    {
+      "direccion": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA2",
+      "grupo": "DEMO"
+    },
+    {
+      "direccion": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3",
+      "grupo": "PRUEBA"
+    }
+  ]
+}

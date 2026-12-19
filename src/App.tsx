@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { AppLanguage, DigitalPassportLot, NavigationTab, ProductItem, ScreenView, OrderReceipt } from './types';
 import { sanitizeProductName } from './utils/productUtils';
-import { INITIAL_PRODUCTS, INITIAL_VERIFIED_LOTS } from './data/mockData';
+import { INITIAL_VERIFIED_LOTS } from './data/mockData';
+import { catalogo, type CatalogProduct } from './core/catalog';
 import { TopAppBar } from './components/TopAppBar';
 import { BottomNavBar } from './components/BottomNavBar';
 import { MainMenuScreen } from './components/MainMenuScreen';
@@ -27,6 +28,34 @@ import { RaizLandingPage } from './components/RaizLandingPage';
 import { RaizAuthEngine, UserProfile } from './core/auth/RaizAuthEngine';
 import { RaizCore } from './core';
 
+// #156: la vitrina lee el catálogo SOLO por el puerto de src/core/catalog (AGENTS.md, regla 4).
+// Los datos de demostración traen grupo ficticio, precio en centavos y fuente 'simulated'.
+function deCatalogoAProducto(item: CatalogProduct): ProductItem {
+  const iniciales =
+    item.grupoNombre
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((palabra) => palabra[0])
+      .join('')
+      .toUpperCase() || 'DD';
+  return {
+    id: item.id,
+    title: item.titulo,
+    category: 'Catálogo demostrativo',
+    badge: 'Demostración',
+    craftType: 'Producto de la vitrina',
+    description: item.descripcion,
+    price: item.precioCentavos / 100,
+    artisanName: item.grupoNombre,
+    artisanInitials: iniciales,
+    location: item.municipioCodigo ? `Municipio ${item.municipioCodigo}` : 'Mixteca, Oax.',
+    stock: `${item.disponibles} disp.`,
+    imageUrl: item.fotoUrl ?? '',
+    imageAlt: item.titulo,
+  };
+}
+
 export default function App() {
   const [currentTab, setCurrentTab] = useState<NavigationTab>('menu');
   const [currentScreen, setCurrentScreen] = useState<ScreenView>('menu_principal');
@@ -41,10 +70,29 @@ export default function App() {
 
   // Active data
   const [lots, setLots] = useState<DigitalPassportLot[]>(INITIAL_VERIFIED_LOTS);
-  const [products] = useState<ProductItem[]>(INITIAL_PRODUCTS);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [fuenteCatalogo, setFuenteCatalogo] = useState<'simulated' | 'testnet'>('simulated');
   const [selectedLot, setSelectedLot] = useState<DigitalPassportLot>(INITIAL_VERIFIED_LOTS[0]);
   const [selectedProductType, setSelectedProductType] = useState<string>('Café');
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+
+  // Carga del catálogo por el puerto (#156). Si el puerto falla, la vitrina queda vacía y se avisa.
+  useEffect(() => {
+    let vigente = true;
+    catalogo
+      .list()
+      .then((items) => {
+        if (!vigente) return;
+        setFuenteCatalogo(catalogo.source);
+        setProducts(items.map(deCatalogoAProducto));
+      })
+      .catch((fallo: unknown) => {
+        console.warn('No se pudo cargar el catálogo:', fallo instanceof Error ? fallo.message : fallo);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, []);
 
   // Modals
   const [isLotsModalOpen, setIsLotsModalOpen] = useState(false);
@@ -361,17 +409,17 @@ export default function App() {
       imageUrl: customLot?.imageUrl || defaultImg,
       imageAlt: isTenate ? 'Tenate tradicional mixteco tejido con palma' : 'Muestra de cosecha o artesanía',
       producerName: isTenate
-        ? 'Doña María Guzmán Bautista'
+        ? 'Taller Demo de Palma'
         : isChapulines
-        ? 'Doña Francisca López Bautista'
+        ? 'Grupo Demo Gastronómico'
         : isMole
-        ? 'Doña Josefina Hernández'
+        ? 'Grupo Demo de Cocina'
         : isChocolate
-        ? 'Doña Esperanza Morales Bautista'
+        ? 'Taller Demo de Chocolate'
         : isPulque
-        ? 'Don Aurelio López'
-        : 'Don Efraín Bautista Santiago',
-      producerInitials: isTenate ? 'MG' : isChapulines ? 'FL' : isMole ? 'JH' : isChocolate ? 'EM' : isPulque ? 'AL' : 'EB',
+        ? 'Taller Demo de Maguey'
+        : 'Cooperativa Demo de Café',
+      producerInitials: isTenate ? 'D1' : isChapulines ? 'D2' : isMole ? 'D3' : isChocolate ? 'D4' : isPulque ? 'D5' : 'D6',
       location: isTenate
         ? 'Santa María Cuquila / Tlaxiaco, Oax.'
         : isChapulines
@@ -688,6 +736,7 @@ export default function App() {
       {currentTab === 'productos' && currentScreen === 'vitrina_productos' && (
         <BuyerShowcaseScreen
           products={products}
+          catalogoFuente={fuenteCatalogo}
           onNavigateScreen={handleNavigateScreen}
           onAddToCart={handleAddToCart}
           onDirectContact={handleDirectContact}
