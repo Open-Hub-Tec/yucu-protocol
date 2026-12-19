@@ -4,6 +4,7 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { legacyRoutes } from "./src/server/routes/legacy";
+import { createDefaultAuthRoutes } from "./src/server/routes/auth";
 
 const app = express();
 const PORT = 3000;
@@ -1153,6 +1154,9 @@ app.post("/api/transcribe-audio", async (req: Request, res: Response) => {
 
 // Rutas /api/v1/* (#106): viven en src/server/routes/legacy.ts
 app.use("/api/v1", legacyRoutes);
+
+// Inicio de sesión SEP-10 (#157): vive en src/server/routes/auth.ts
+app.use("/api/auth", createDefaultAuthRoutes());
 
 
 async function startServer() {
