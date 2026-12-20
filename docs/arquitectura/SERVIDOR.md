@@ -69,7 +69,7 @@ Reglas:
 | Alta de cuenta con reserva patrocinada | ❌ No existe | La firma una promotora o grupo dado de alta | #94 |
 | `/api/escrow/*` | ❌ No existe | Proxy de Trustless Work; devuelve XDR sin firmar | #96 |
 | `/api/payout/*` | ❌ No existe | Proxy del sandbox de Etherfuse; no guarda datos personales | #146 |
-| `GET /api/auth` · `POST /api/auth` | ❌ No existe | Reto SEP-10 y sesión corta | #157 |
+| `GET /api/auth` · `POST /api/auth` | 🟡 Existe; retos en memoria hasta #156 | Reto SEP-10 y sesión corta; retos en PostgreSQL (`retos_sesion`) | #157 |
 | `/api/catalog/*` · `/api/profile` | ❌ No existe | Catálogo público, escritura con sesión, borrar perfil | #156 |
 | `/api/v1/*` | 🔴 Responde valores inventados | `501` o `source: 'simulated'` | #106 |
 | Servidor MCP | ❌ No existe | Junto a `server.ts`, usa `AttestationPort` | #166 |
@@ -136,7 +136,8 @@ Todas van en `.env` (ignorado por git) y aparecen en `.env.example` **sin valore
 | `SPONSOR_MAX_FEE`, `SPONSOR_MAX_TX_PER_DAY`, `SPONSOR_MAX_ACCOUNTS_PER_DAY` | Topes del patrocinio | #94 | Production y Preview |
 | Llave de la API de Trustless Work | Cada equipo usa la suya | #96 | Production y Preview |
 | `ETHERFUSE_API_KEY` | Sandbox de Etherfuse | #146 | Production y Preview |
-| Llave que firma el reto SEP-10 y secreto de la sesión | De la plataforma | #157 | Solo Production, *Sensitive* |
+| `SEP10_SERVER_SECRET`, `SESSION_JWT_SECRET` | Llave que firma el reto SEP-10 y secreto de la sesión (al menos 32 caracteres). De la plataforma | #157 | Solo Production, *Sensitive* |
+| `SEP10_HOME_DOMAIN` | Dominio del reto SEP-10; si falta, el de `APP_URL` | #157 | Production y Preview |
 | Cadena de conexión de PostgreSQL | Base de datos. En Vercel, la que usa *pooling* (cada función abre su conexión) | #156 | Production (y Preview si hay una base de pruebas) |
 | `APP_URL` | Dirección pública; si falta, la que da Vercel | #170 | La pone Vercel |
 
