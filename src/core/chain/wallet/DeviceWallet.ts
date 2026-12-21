@@ -25,12 +25,18 @@ import {
   Keypair,
   StrKey,
   TransactionBuilder,
+  WebAuth,
   authorizeEntry,
   xdr,
   type FeeBumpTransaction,
   type Transaction,
 } from '@stellar/stellar-sdk';
-import type { DeviceWalletPort, UnsignedTransaction } from '../ports';
+import type {
+  AuthChallenge,
+  AuthChallengeExpectation,
+  DeviceWalletPort,
+  UnsignedTransaction,
+} from '../ports';
 import testnetDeployments from '../../../../contracts/deployments/testnet.json';
 
 /** Iteraciones PBKDF2-SHA256 (corrección de seguridad de #91: al menos 600 000). */
@@ -78,6 +84,9 @@ export function deviceWalletAllowlistFromDeployments(
 /** Lista blanca por defecto: la de `contracts/deployments/testnet.json`. */
 export const DEVICE_WALLET_DEFAULT_ALLOWLIST: Record<string, string[]> =
   deviceWalletAllowlistFromDeployments(testnetDeployments);
+
+/** Segundos que el reloj del teléfono puede ir atrás del servidor al firmar un reto (#157). */
+const AUTH_CHALLENGE_CLOCK_SKEW_SECONDS = 60;
 
 /** Operaciones clásicas que esta billetera puede firmar. Todo lo demás se rechaza. */
 const ALLOWED_CLASSIC_OPERATIONS = new Set([
@@ -423,6 +432,66 @@ export class DeviceWallet implements DeviceWalletPort {
       }
     }
     return parsed.toXDR();
+  }
+
+  /**
+   * Firma el reto de inicio de sesión SEP-10 (#157). No abre la lista blanca de #97: `sign`
+   * sigue rechazando `manageData`. Antes de pedir la llave comprueba, con
+   * `WebAuth.readChallengeTx`, la firma del servidor esperado, la secuencia 0, que solo haya
+   * `manageData` con la primera a nombre de la persona, y el dominio. Además exige que la cuenta
+   * del reto sea la de este teléfono y que el reto esté vigente sin la gracia del SDK.
+   * Usa el mismo PIN, la misma espera y la misma cola que `sign`.
+   */
+  signAuthChallenge(
+    challenge: AuthChallenge,
+    pin: string,
+    expected: AuthChallengeExpectation,
+  ): Promise<string> {
+    return this.enqueue(() => this.signAuthChallengeLocked(challenge, pin, expected));
+  }
+
+  private async signAuthChallengeLocked(
+    challenge: AuthChallenge,
+    pin: string,
+    expected: AuthChallengeExpectation,
+  ): Promise<string> {
+    assertPin(pin);
+    const record = await this.storage.get();
+    if (!record) throw new Error('Todavía no hay una cuenta en este teléfono.');
+    if (record.lockedUntil > this.now()) {
+      const minutes = Math.max(1, Math.ceil((record.lockedUntil - this.now()) / 60_000));
+      throw new Error(`Demasiados PIN equivocados. Espera ${minutes} minuto(s) e inténtalo otra vez.`);
+    }
+
+    const rejected = new Error('Este pedido para entrar no es de Yucu. No se firmó.');
+    let tx: Transaction;
+    try {
+      const read = WebAuth.readChallengeTx(
+        challenge.transaction,
+        expected.serverAccount,
+        challenge.networkPassphrase,
+        expected.homeDomain,
+        expected.homeDomain,
+      );
+      if (read.clientAccountID !== record.address) throw rejected;
+      tx = read.tx;
+    } catch {
+      throw rejected;
+    }
+    if (tx.operations.some((op) => op.type !== 'manageData')) throw rejected;
+    // Ventana del reto sin los minutos de gracia que tolera el SDK al final. Al inicio se
+    // aceptan unos segundos por si el reloj del teléfono va un poco atrás del servidor.
+    const nowSeconds = Math.floor(this.now() / 1000);
+    const minTime = Number(tx.timeBounds?.minTime ?? NaN);
+    const maxTime = Number(tx.timeBounds?.maxTime ?? NaN);
+    if (!(nowSeconds >= minTime - AUTH_CHALLENGE_CLOCK_SKEW_SECONDS && nowSeconds <= maxTime)) {
+      throw rejected;
+    }
+
+    const signBytes = await this.unlockSigner(record, pin);
+    // La primera manageData tiene a esta cuenta como origen: se firma el sobre.
+    await this.signTransaction(tx, record.address, signBytes);
+    return tx.toXDR();
   }
 
   /** Guarda la llave envuelta (o cifrada, sin Ed25519) y nada más. */

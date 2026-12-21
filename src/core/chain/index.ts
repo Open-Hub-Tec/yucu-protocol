@@ -10,6 +10,7 @@ import {
   SimulatedExternalWallet,
   SimulatedLotRegistry,
   SimulatedPayout,
+  SimulatedSession,
   SimulatedWallet,
 } from './SimulatedChain';
 import type {
@@ -20,9 +21,11 @@ import type {
   ExternalWalletPort,
   LotRegistryPort,
   PayoutPort,
+  SessionPort,
 } from './ports';
 import { DeviceWallet, type DeviceWalletOptions } from './wallet/DeviceWallet';
 import { FreighterWallet, type FreighterApi } from './wallet/FreighterWallet';
+import { HttpSession, type HttpSessionOptions } from '../auth/session';
 
 export * from './ports';
 export * from './wallet';
@@ -42,6 +45,8 @@ export interface Chain {
   attestations: AttestationPort;
   /** Salida a pesos desde la cuenta de la artesana (#112). */
   payout: PayoutPort;
+  /** Sesión corta con el servidor, firmando un reto SEP-10 con el teléfono (#157). */
+  session: SessionPort;
 }
 
 export const chain: Chain = {
@@ -54,6 +59,7 @@ export const chain: Chain = {
   escrow: new SimulatedEscrow(),
   attestations: new SimulatedAttestations(),
   payout: new SimulatedPayout(),
+  session: new SimulatedSession(),
 };
 
 /**
@@ -82,4 +88,15 @@ export function useFreighterBuyerWallet(api?: FreighterApi): FreighterWallet {
   const wallet = new FreighterWallet(api);
   chain.wallets.external = wallet;
   return wallet;
+}
+
+/**
+ * Activa la sesión real con el servidor (#157). Firma con `chain.wallets.device`
+ * (la que esté puesta al momento de entrar). Sin `expected` (cuenta del servidor
+ * y dominio, de la configuración de la app), `signIn` falla con un mensaje claro.
+ */
+export function useHttpSession(options: Omit<HttpSessionOptions, 'wallet'> = {}): HttpSession {
+  const session = new HttpSession({ ...options, wallet: () => chain.wallets.device });
+  chain.session = session;
+  return session;
 }
