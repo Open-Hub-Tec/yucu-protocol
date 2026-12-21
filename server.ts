@@ -4,6 +4,7 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { legacyRoutes } from "./src/server/routes/legacy";
+import { escrowRoutes } from "./src/server/routes/escrow";
 
 const app = express();
 const PORT = 3000;
@@ -1154,6 +1155,9 @@ app.post("/api/transcribe-audio", async (req: Request, res: Response) => {
 // Rutas /api/v1/* (#106): viven en src/server/routes/legacy.ts
 app.use("/api/v1", legacyRoutes);
 
+// Rutas de escrow (#103): proxy del servidor hacia Trustless Work; la API key nunca sale al navegador.
+app.use("/api/escrow", escrowRoutes);
+
 
 async function startServer() {
   // Vite middleware for development
@@ -1163,6 +1167,7 @@ async function startServer() {
       appType: "spa",
     });
     app.use(vite.middlewares);
+    app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
@@ -1170,7 +1175,6 @@ async function startServer() {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
-
   // Global error handler middleware
   app.use((err: any, _req: Request, res: Response, _next: any) => {
     // Errores del cliente (p. ej. 413 por cuerpo demasiado grande) conservan su código.
@@ -1178,6 +1182,7 @@ async function startServer() {
       return res.status(err.status).json({ error: err.type === "entity.too.large" ? "La solicitud es demasiado grande." : "Solicitud inválida." });
     }
     console.error("Express uncaught error:", err);
+    // Nunca registrar la API key de Trustless Work en los logs.
     res.status(500).json({ error: "Error interno del servidor", message: err?.message });
   });
 
@@ -1186,6 +1191,7 @@ async function startServer() {
   });
 
   server.on("error", (err: any) => {
+    // No incluir variables de entorno en el log de error.
     console.error("Server listen error:", err);
   });
 }
@@ -1193,6 +1199,7 @@ async function startServer() {
 process.on("uncaughtException", (err) => {
   console.error("Process uncaught exception:", err);
 });
+
 
 process.on("unhandledRejection", (reason) => {
   console.error("Process unhandled rejection:", reason);

@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { TrustlessWorkEscrowAdapter } from '../core/blockchain/TrustlessWorkEscrowAdapter';
+import { TrustlessWorkEscrow } from '../core/chain/testnet/TrustlessWorkEscrow';
 
 console.log('================================================================');
 console.log('   SUITE: TRUSTLESS WORK ESCROW INTEGRATION (SOROBAN / STELLAR)');
@@ -7,8 +7,8 @@ console.log('   Evaluación y validación arquitectónica para Tlaxiaco, Oaxaca'
 console.log('================================================================');
 
 async function runTests() {
-  const adapter = new TrustlessWorkEscrowAdapter({
-    defaultApproverTlaxiaco: 'GA7_COOP_TLAXIACO_VALIDATOR_ED25519',
+  const adapter = new TrustlessWorkEscrow({
+    disputeResolverAddress: 'GA7_COOP_TLAXIACO_VALIDATOR_ED25519',
   });
 
   // 1. Inicialización de Escrow
@@ -16,7 +16,7 @@ async function runTests() {
   const escrow = await adapter.initializeEscrow({
     lotCode: 'MX-OAX-TLAX-2026-CAFE-01',
     buyerAddress: 'GB_SPECIALTY_COFFEE_ROASTER_ZURICH',
-    producerAddress: 'GA_DON_JUAN_YUCUHITI_OAXACA',
+    artisanAddress: 'GA_DON_JUAN_YUCUHITI_OAXACA',
     totalAmount: 1500, // 1,500 USDC
     assetCode: 'USDC',
   });
@@ -32,7 +32,7 @@ async function runTests() {
 
   // 2. Liberación de Hito 1 (Atestación de Origen en Tlaxiaco)
   console.log('\n📍 2. LIBERACIÓN DE HITO 1: ATESTACIÓN DE ORIGEN & CALIDAD');
-  const release1 = await adapter.submitMilestoneProofAndRelease({
+  const release1 = await adapter.releaseMilestone({
     escrowId: escrow.escrowId,
     milestoneId: 'milestone-1-origin',
     attestationUid: '0x01_ORIGIN_TLAXIACO_YUCUHITI_88_PTS',
@@ -50,7 +50,7 @@ async function runTests() {
   console.log('\n📍 3. SEGURIDAD: PREVENCIÓN DE DOBLE GASTO / RE-LIBERACIÓN');
   let doubleSpendCaught = false;
   try {
-    await adapter.submitMilestoneProofAndRelease({
+    await adapter.releaseMilestone({
       escrowId: escrow.escrowId,
       milestoneId: 'milestone-1-origin',
       attestationUid: '0x01_ORIGIN_TLAXIACO_YUCUHITI_88_PTS',
@@ -65,7 +65,7 @@ async function runTests() {
 
   // 4. Liberación de Hito 2 (Entrega Física en Cooperativa de Tlaxiaco)
   console.log('\n📍 4. LIBERACIÓN DE HITO 2: ENTREGA FÍSICA EN COOPERATIVA');
-  const release2 = await adapter.submitMilestoneProofAndRelease({
+  const release2 = await adapter.releaseMilestone({
     escrowId: escrow.escrowId,
     milestoneId: 'milestone-2-delivery',
     attestationUid: '0x04_DELIVERY_TLAXIACO_COMMUNITY_COOP',

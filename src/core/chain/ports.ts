@@ -257,6 +257,8 @@ export interface CreateEscrowRequest {
   platformFeePercent: number;
   /** Quien resuelve una disputa: un tercero, nunca la plataforma (#103). */
   disputeResolverAddress: string;
+  /** Días que deben pasar desde "enviado" antes de poder abrir una disputa (por defecto 15). */
+  disputePeriodDays?: number;
   /** Monto total que se reparte entre los hitos, en unidades del activo. */
   amount: number;
   /** Activo de Stellar: el código y su emisor, p. ej. USDC de testnet. */
@@ -271,6 +273,8 @@ export interface MilestoneState {
   status: MilestoneStatus;
   /** Momento (ms) en que se marcó "enviado": la app cuenta desde aquí el plazo para abrir disputa. */
   doneAt?: number;
+  /** Porcentaje del monto total que corresponde a este hito, tal como se creó. */
+  percent?: number;
 }
 
 /** Comprobante de la creación de un escrow: incluye su ID, que solo se conoce después de enviarla. */
@@ -283,6 +287,8 @@ export interface EscrowPort {
   prepareCreate(req: CreateEscrowRequest): Promise<UnsignedTransaction>;
   /** Envía la creación firmada y devuelve el ID del escrow. */
   submitCreate(signedXdr: string): Promise<EscrowCreatedReceipt>;
+  /** Lee el escrow on-chain para que el comprador verifique receptores, montos, comisión y roles antes de fondear. */
+  verifyEscrow(escrowId: string): Promise<{ valid: boolean; source: ChainSource }>;
   prepareFund(escrowId: string, buyerAddress: string): Promise<UnsignedTransaction>;
   /** El grupo o la promotora marca el hito como "enviado". */
   prepareMarkMilestoneDone(escrowId: string, milestoneIndex: number, serviceProviderAddress: string): Promise<UnsignedTransaction>;
@@ -298,6 +304,8 @@ export interface EscrowPort {
   prepareResolveDispute(escrowId: string, milestoneIndex: number, resolverAddress: string, receiverPercent: number): Promise<UnsignedTransaction>;
   /** Envía cualquier operación firmada que no sea la creación. */
   submit(signedXdr: string): Promise<ChainReceipt>;
+  /** ¿Puede abrirse una disputa sobre este hito? La app aplica el plazo de `disputePeriodDays` desde `doneAt`. */
+  canDispute(escrowId: string, milestoneIndex: number): Promise<{ allowed: boolean; source: ChainSource }>;
   /** Estado de cada hito, en el mismo orden en que se crearon. */
   getStatus(escrowId: string): Promise<{ milestones: MilestoneState[]; source: ChainSource }>;
 }
