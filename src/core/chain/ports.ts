@@ -58,6 +58,17 @@ export interface DeviceWalletPort {
    */
   sign(tx: UnsignedTransaction, pin: string): Promise<string>;
   /**
+   * Firma el reto de inicio de sesión SEP-10 (#157). Aparte de `sign`, que sigue sin firmar
+   * `manageData`: solo firma si el reto es del servidor y del dominio esperados, para la cuenta de
+   * este teléfono y dentro de su ventana de tiempo. Lo revisa ANTES de pedir el PIN.
+   * Devuelve el XDR del reto con la firma de esta cuenta.
+   */
+  signAuthChallenge(
+    challenge: AuthChallenge,
+    pin: string,
+    expected: AuthChallengeExpectation,
+  ): Promise<string>;
+  /**
    * Recupera la cuenta en un teléfono nuevo con la tarjeta de recuperación en papel y un PIN nuevo.
    * Falla si la tarjeta no es válida. La tarjeta nunca se envía al servidor.
    * Si ya hay una cuenta en el dispositivo, falla sin tocarla (puede no tener
@@ -68,6 +79,38 @@ export interface DeviceWalletPort {
     newPin: string,
     options?: { replace?: boolean },
   ): Promise<{ address: string }>;
+}
+
+/** Reto SEP-10 tal como lo entrega `GET /api/auth` (#157). */
+export interface AuthChallenge {
+  /** XDR en base64 del reto, ya firmado por el servidor. */
+  transaction: string;
+  networkPassphrase: string;
+}
+
+/**
+ * Lo que el teléfono espera del reto. Sale de la configuración de la app, nunca de la respuesta
+ * del servidor: así un servidor falso no puede hacer firmar a la persona.
+ */
+export interface AuthChallengeExpectation {
+  /** Cuenta pública (G…) con la que el servidor de Yucu firma los retos. */
+  serverAccount: string;
+  /** Dominio de la app (el `home_domain` del reto). */
+  homeDomain: string;
+}
+
+/**
+ * Sesión corta con el servidor (#157): la persona firma un reto con el PIN de su teléfono y el
+ * servidor entrega un token que solo lleva su dirección. Sin contraseñas ni teléfonos.
+ * El token se guarda solo en memoria: en un teléfono compartido no queda una sesión abierta.
+ */
+export interface SessionPort {
+  /** Firma el reto con la billetera del teléfono y el PIN, y abre la sesión. */
+  signIn(pin: string): Promise<{ address: string; expiresAt: number; source: ChainSource }>;
+  /** Token para `Authorization: Bearer`, o null si no hay sesión o ya venció. */
+  getToken(): string | null;
+  /** Olvida el token. */
+  signOut(): void;
 }
 
 /**
