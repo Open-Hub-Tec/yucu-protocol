@@ -8,6 +8,8 @@
 import { attestationValue, contentHash, sha256, subjectFor } from '../attestations/ids';
 import type { JsonValue } from '../attestations/ids';
 import type {
+  AuthChallenge,
+  AuthChallengeExpectation,
   AttestRequest,
   AttestationList,
   AttestationPort,
@@ -29,6 +31,7 @@ import type {
   PayoutQuote,
   PayoutState,
   RegisterLotRequest,
+  SessionPort,
   UnsignedTransaction,
 } from './ports';
 
@@ -66,12 +69,40 @@ export class SimulatedWallet implements DeviceWalletPort {
   async sign(tx: UnsignedTransaction, _pin: string) {
     return tx.xdr;
   }
+  /** No firma nada: devuelve el reto tal cual, como `sign`. */
+  async signAuthChallenge(challenge: AuthChallenge, _pin: string, _expected: AuthChallengeExpectation) {
+    return challenge.transaction;
+  }
   async restoreAccount(recoveryCard: string, _newPin: string) {
     if (recoveryCard.trim() !== DEMO_RECOVERY_CARD) {
       throw new Error('La tarjeta de recuperación no es válida.');
     }
     this.created = true;
     return { address: DEMO_ADDRESS };
+  }
+}
+
+/** Vida de la sesión de demostración: la misma que la real (15 minutos). */
+const DEMO_SESSION_MS = 15 * 60_000;
+
+/**
+ * Sesión de demostración (#157): no llama a la red ni firma nada. Su token no sirve en el
+ * servidor. Todo lo que devuelve lleva `source: 'simulated'` (la UI muestra <DemoBadge />).
+ */
+export class SimulatedSession implements SessionPort {
+  private token: string | null = null;
+  private expiresAt = 0;
+  async signIn(_pin: string) {
+    this.expiresAt = Date.now() + DEMO_SESSION_MS;
+    this.token = `sesion-de-demostracion-${randomHex(8)}`;
+    return { address: DEMO_ADDRESS, expiresAt: this.expiresAt, source: 'simulated' as const };
+  }
+  getToken() {
+    return this.token && Date.now() < this.expiresAt ? this.token : null;
+  }
+  signOut() {
+    this.token = null;
+    this.expiresAt = 0;
   }
 }
 

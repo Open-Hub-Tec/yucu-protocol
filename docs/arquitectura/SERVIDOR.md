@@ -136,7 +136,7 @@ Todas van en `.env` (ignorado por git) y aparecen en `.env.example` **sin valore
 | `SPONSOR_MAX_FEE`, `SPONSOR_MAX_TX_PER_DAY`, `SPONSOR_MAX_ACCOUNTS_PER_DAY` | Topes del patrocinio | #94 | Production y Preview |
 | Llave de la API de Trustless Work | Cada equipo usa la suya | #96 | Production y Preview |
 | `ETHERFUSE_API_KEY` | Sandbox de Etherfuse | #146 | Production y Preview |
-| Llave que firma el reto SEP-10 y secreto de la sesión | De la plataforma | #157 | Solo Production, *Sensitive* |
+| `AUTH_SERVER_SECRET`, `AUTH_SESSION_SECRET`, `AUTH_HOME_DOMAIN` | Llave de la plataforma que firma el reto SEP-10, secreto de la sesión (al menos 32 caracteres) y dominio de la app (no se toma del `Host` de la petición) | #157 | Solo Production, *Sensitive* (el dominio, Production y Preview) |
 | Cadena de conexión de PostgreSQL | Base de datos. En Vercel, la que usa *pooling* (cada función abre su conexión) | #156 | Production (y Preview si hay una base de pruebas) |
 | `APP_URL` | Dirección pública; si falta, la que da Vercel | #170 | La pone Vercel |
 
