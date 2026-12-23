@@ -6,6 +6,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { legacyRoutes } from "./src/server/routes/legacy";
 import { catalogRoutes } from "./src/server/routes/catalog";
 import { createCatalogStore } from "./src/server/store/catalogStore";
+import { authRoutes } from "./src/server/routes/auth";
 
 const app = express();
 const PORT = 3000;
@@ -1155,6 +1156,7 @@ app.post("/api/transcribe-audio", async (req: Request, res: Response) => {
 
 // Rutas /api/v1/* (#106): viven en src/server/routes/legacy.ts
 app.use("/api/v1", legacyRoutes);
+app.use("/api/auth", authRoutes);
 
 // Catálogo y perfil (#156): viven en src/server/routes/catalog.ts. El almacén se elige al arrancar:
 // PostgreSQL con DATABASE_URL, o la versión en memoria (datos de demostración) si falta la variable.
