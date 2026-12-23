@@ -34,6 +34,7 @@ import type {
   SessionPort,
   UnsignedTransaction,
 } from './ports';
+import { validateSigningTransaction } from './signingValidation';
 
 const DEMO_PASSPHRASE = 'Yucu Demo ; sin red';
 const DEMO_ADDRESS = 'GDEMOYUCUSIMULADANOEXISTEENLARED0000000000000000000000000';
@@ -66,7 +67,9 @@ export class SimulatedWallet implements DeviceWalletPort {
   async getAddress() {
     return this.created ? DEMO_ADDRESS : null;
   }
-  async sign(tx: UnsignedTransaction, _pin: string) {
+  async sign(tx: UnsignedTransaction, pin: string) {
+    if (!/^\d{4}$/.test(pin)) throw new Error('El PIN del teléfono debe tener 4 números.');
+    validateSigningTransaction(tx);
     return tx.xdr;
   }
   /** No firma nada: devuelve el reto tal cual, como `sign`. */
@@ -125,6 +128,7 @@ export class SimulatedCardWallet implements CardWalletPort {
     const expected = this.pins.get(cardData);
     if (expected === undefined) throw new Error('No se pudo leer la tarjeta. Revisa que sea la tuya y que no esté dañada.');
     if (pin !== expected) throw new Error('El PIN no es correcto.');
+    validateSigningTransaction(tx);
     return tx.xdr;
   }
 }
@@ -154,6 +158,7 @@ export class SimulatedExternalWallet implements ExternalWalletPort {
       throw new Error('Tu billetera está en otra red. Cámbiala a la red de pruebas.');
     }
     if (this.options.approves === false) throw new Error('Cancelaste la firma. No se envió nada.');
+    validateSigningTransaction(tx);
     return tx.xdr;
   }
 }

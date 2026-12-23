@@ -38,3 +38,15 @@ export const TEXTOS_ESCUCHAR = {
   cerrarTexto: 'Cerrar',
   sinVoz: 'Este teléfono no tiene voz en español. Pide a tu promotora que te lo lea.',
 } as const;
+
+export const TEXTOS_FIRMA = {
+  titulo: 'Revisa antes de confirmar',
+  cancelarTitulo: '¿Quieres cancelar?',
+  cancelar: 'Si cancelas, no se envía ni se confirma nada.',
+  botonCancelar: 'Cancelar',
+  pin: 'Escribe tu PIN',
+  confirmar: 'Confirmar',
+  pinIncompleto: 'Completa tu PIN',
+  limpieza: 'Borrar',
+  desconocida: 'Esta operación no es de Yucu. No se firmó.',
+} as const;
