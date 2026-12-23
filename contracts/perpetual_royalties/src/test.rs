@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use soroban_sdk::{
-    testutils::Address as _,
+    testutils::{Address as _, Ledger as _},
     token::{Client as TokenClient, StellarAssetClient},
     Env, String,
 };
@@ -12,6 +12,8 @@ struct Setup<'a> {
     client: PerpetualRoyaltiesContractClient<'a>,
     token: Address,
     treasury: Address,
+    admin: Address,
+    community: Address,
     artisan: Address,
     item_id: BytesN<32>,
 }
@@ -48,6 +50,8 @@ fn setup<'a>() -> Setup<'a> {
         client,
         token,
         treasury,
+        admin,
+        community,
         artisan,
         item_id,
     }
@@ -169,4 +173,92 @@ fn reventa_falla_si_el_comprador_no_tiene_saldo() {
             .try_execute_secondary_sale(&s.item_id, &comprador_sin_fondos, &s.token, &10_000);
     assert!(res.is_err());
     assert_eq!(s.client.get_item(&s.item_id).current_owner, s.artisan);
+}
+
+#[test]
+fn cuenta_de_pago_solo_cambia_por_la_artesana() {
+    let s = setup();
+    let intruso = Address::generate(&s.env);
+    let destinatario = Address::generate(&s.env);
+
+    let res = s
+        .client
+        .try_set_royalty_recipient(&intruso, &destinatario);
+    assert_eq!(res, Err(Ok(RoyaltyError::Unauthorized)));
+
+    s.client
+        .set_royalty_recipient(&s.artisan, &destinatario);
+    assert_eq!(
+        s.client.get_royalty_recipient(&s.artisan),
+        destinatario
+    );
+}
+
+#[test]
+fn reventa_paga_la_regalia_a_la_nueva_cuenta() {
+    let s = setup();
+    let buyer = Address::generate(&s.env);
+    let destinatario = Address::generate(&s.env);
+    StellarAssetClient::new(&s.env, &s.token).mint(&buyer, &10_000);
+
+    s.client
+        .set_royalty_recipient(&s.artisan, &destinatario);
+    s.client
+        .execute_secondary_sale(&s.item_id, &buyer, &s.token, &10_000);
+
+    let tk = TokenClient::new(&s.env, &s.token);
+    assert_eq!(tk.balance(&destinatario), 1_000);
+    assert_eq!(tk.balance(&s.artisan), 8_800);
+}
+
+#[test]
+fn solicitud_exige_firma_del_sello_y_nueva_cuenta() {
+    let s = setup();
+    let destinatario = Address::generate(&s.env);
+
+    s.client
+        .request_recipient_change(&s.item_id, &destinatario);
+    let res = s
+        .client
+        .try_request_recipient_change(&s.item_id, &s.community);
+    assert_eq!(res, Err(Ok(RoyaltyError::InvalidRecipient)));
+
+    let res = s
+        .client
+        .try_request_recipient_change(&s.item_id, &s.admin);
+    assert_eq!(res, Err(Ok(RoyaltyError::InvalidRecipient)));
+}
+
+#[test]
+fn cambio_sin_llave_respeta_espera_y_puede_cancelarse() {
+    let s = setup();
+    let nuevo = Address::generate(&s.env);
+    s.client
+        .request_recipient_change(&s.item_id, &nuevo);
+
+    let res = s
+        .client
+        .try_finalize_recipient_change(&s.item_id);
+    assert_eq!(res, Err(Ok(RoyaltyError::ChangeNotReady)));
+
+    s.client.cancel_recipient_change(&s.item_id);
+    assert_eq!(
+        s.client.get_royalty_recipient(&s.artisan),
+        s.artisan
+    );
+}
+
+#[test]
+fn cambio_sin_llave_se_aplica_despues_de_90_dias() {
+    let s = setup();
+    let nuevo = Address::generate(&s.env);
+    s.client
+        .request_recipient_change(&s.item_id, &nuevo);
+
+    s.env.ledger().with_mut(|l| {
+        l.timestamp = l.timestamp.saturating_add(RECIPIENT_CHANGE_WAIT_SECONDS);
+    });
+
+    s.client.finalize_recipient_change(&s.item_id);
+    assert_eq!(s.client.get_royalty_recipient(&s.artisan), nuevo);
 }
