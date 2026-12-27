@@ -5,6 +5,7 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { legacyRoutes } from "./src/server/routes/legacy";
 import { authRoutes } from "./src/server/routes/auth";
+import { trustlessWorkRoutes } from "./src/server/routes/trustlessWork";
 
 const app = express();
 const PORT = 3000;
@@ -43,6 +44,7 @@ function aiRateLimit(req: Request, res: Response, next: any) {
   return next();
 }
 app.use(["/api/chat", "/api/analyze-image", "/api/transcribe-audio"], aiRateLimit);
+app.use("/api/escrow/trustless-work", trustlessWorkRoutes);
 
 // Lazy-initialized Gemini client
 let geminiClient: GoogleGenAI | null = null;
