@@ -19,7 +19,10 @@ const MAINNET_PASSPHRASE = 'Public Global Stellar Network ; September 2015';
 const DEMO_BUYER_ADDR = 'GBUYERDEMO12345678901234567890123456789012345678901234';
 
 const sampleTx: UnsignedTransaction = {
-  xdr: 'AAAAIGSampleUnsignedTransactionPayload123456789==',
+  xdr: btoa(JSON.stringify({
+    op: 'register_lot',
+    req: { code: 'CAFE-DEMO', category: 'Cafe', variety: 'Pluma' },
+  })),
   networkPassphrase: TESTNET_PASSPHRASE,
   summary: 'Pago de 50 USDC por lote de café artesanal',
 };

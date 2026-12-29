@@ -6,6 +6,7 @@
  */
 import * as freighterModule from '@stellar/freighter-api';
 import type { ExternalWalletPort, UnsignedTransaction } from '../ports';
+import { validateSigningTransaction } from '../signingValidation';
 
 /** Interfaz desacoplada de la API de Freighter para permitir inyección de dependencias y pruebas unitarias */
 export interface FreighterApi {
@@ -169,6 +170,7 @@ export class FreighterWallet implements ExternalWalletPort {
 
     // Validación de red: rechazar si la billetera está en otra red
     await this.validateNetwork(tx.networkPassphrase);
+    validateSigningTransaction(tx);
 
     let signedXdr = '';
     try {
