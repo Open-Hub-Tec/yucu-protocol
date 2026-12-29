@@ -28,6 +28,11 @@ guardar un nombre y en la cadena ya no se puede borrar.
 | `transfer_with_artisan_consent(item_id, new_owner, receipt_hash)` | El dueño actual, el nuevo dueño **y** la artesana original | Cambia de dueño sin mover tokens y sin Tequio |
 | `set_allowed_token(caller, payment_token, allowed)` | El admin | Permite o bloquea un token de pago |
 | `get_item(item_id)` | Nadie | Consulta pública |
+| `set_royalty_recipient(artisan, recipient)` | La artesana | Cambia de inmediato la cuenta que recibe sus regalías futuras (por ejemplo, la de su hija) |
+| `request_recipient_change(item_id, new_recipient)` | El sello comunitario de la pieza **y** la cuenta nueva | Pide el cambio sin la llave de la artesana; se aplica después de 90 días |
+| `cancel_recipient_change(item_id)` | La artesana | Cancela un cambio pendiente |
+| `finalize_recipient_change(item_id)` | Cualquiera | Aplica el cambio cuando pasaron los 90 días |
+| `get_royalty_recipient(artisan)` / `get_pending_recipient_change(artisan)` | Nadie | Consultas públicas |
 | `upgrade(caller, new_wasm_hash)` | El admin | Cambia el código del contrato |
 
 Los porcentajes (`ARTISAN_ROYALTY_BPS = 1_000`, `TEQUIO_COMMUNAL_BPS = 200`) deben coincidir con
@@ -57,6 +62,30 @@ Los porcentajes (`ARTISAN_ROYALTY_BPS = 1_000`, `TEQUIO_COMMUNAL_BPS = 200`) deb
   `AmountTooLarge` en vez de cobrar un monto equivocado. La división trunca hacia abajo (mismo
   redondeo de siempre) y un precio donde la regalía quedaría en 0 se rechaza con
   `InvalidResalePrice`.
+
+## Cuenta de pago de la regalía (#137)
+
+Si la artesana pierde sus dos tarjetas o fallece, sus regalías seguirían llegando a una cuenta que ya
+nadie puede usar. Por eso cada artesana tiene una **cuenta de pago** (`RoyaltyRecipient`). Si no la
+configura, es ella misma.
+
+- **Con su llave:** ella cambia la cuenta cuando quiera, al momento (`set_royalty_recipient`). Solo
+  funciona si ya registró al menos una pieza.
+- **Sin su llave:** el sello comunitario de una de sus piezas y la cuenta nueva firman la solicitud
+  (`request_recipient_change`). El cambio espera **90 días** (`RECIPIENT_CHANGE_WAIT_SECONDS`).
+  Mientras tanto, ella puede cancelarlo con su llave (`cancel_recipient_change`). Al terminar la
+  espera, cualquiera puede aplicarlo (`finalize_recipient_change`). Una solicitud nueva reemplaza a
+  la anterior y la espera vuelve a empezar.
+- **La cuenta nueva nunca puede ser el sello comunitario ni el admin** (`InvalidRecipient`): el grupo
+  nunca recibe dinero ([ADR-004](../../docs/adr/ADR-004-PAGOS-EN-PESOS-SIN-BILLETERA.md), D10).
+- Solo cambia **a dónde van las regalías futuras**. No mueve dinero que ya esté en una cuenta y el
+  contrato no guarda saldos. En la cadena solo quedan direcciones y fechas: ningún nombre ni texto.
+- Eventos: `royalty/rcpt_set`, `royalty/chg_req`, `royalty/chg_cncl` y `royalty/chg_done`, para que
+  la app avise a la artesana.
+
+**Riesgo que queda.** Si ella ya no tiene su llave, no puede cancelar un cambio malicioso del sello.
+Por eso la espera es larga y la promotora debe leerle el aviso de la solicitud antes de seguir.
+Quién hereda según la ley lo decide un abogado, no el contrato.
 
 ## Eventos e historial de dueños
 

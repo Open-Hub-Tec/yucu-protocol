@@ -6,8 +6,13 @@
 //! - La reventa exige la firma del comprador Y del dueño actual (nadie compra sin que el dueño acepte).
 //! - Solo se aceptan tokens de pago que el admin haya permitido: nadie "paga" con un token propio.
 //! - Se rechazan precios cuya regalía se redondearía a 0.
-//! - La regalía va a la artesana original o la reventa entera falla (`RecipientCannotReceive`).
-//!   Nunca se manda a otra cuenta: ni al vendedor, ni al Tequio, ni al admin.
+//! - La regalía va a la cuenta de pago de la artesana original (por defecto, ella misma) o la
+//!   reventa entera falla (`RecipientCannotReceive`). Nunca se manda a otra cuenta: ni al vendedor,
+//!   ni al Tequio, ni al admin.
+//! - La cuenta de pago (#137) la cambia la artesana con su firma, o, si perdió sus tarjetas o
+//!   falleció, el sello comunitario junto con la cuenta nueva después de 90 días de espera, durante
+//!   los cuales ella puede cancelar. La cuenta nueva nunca puede ser el sello comunitario ni el
+//!   admin (`InvalidRecipient`, ADR-004 D10). Solo cambia a dónde van las regalías futuras.
 //! - El traspaso con consentimiento (`transfer_with_artisan_consent`) cambia de dueño sin mover
 //!   tokens y sin Tequio; ver README.md.
 //!
@@ -16,6 +21,7 @@
 //! comprador.
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, BytesN, Env,
+    Vec,
 };
 
 #[contracterror]
@@ -32,6 +38,20 @@ pub enum RoyaltyError {
     NotInitialized = 8,
     /// El precio es tan grande que la regalía o el Tequio no caben en `i128`.
     AmountTooLarge = 9,
+    /// La cuenta de pago no puede ser el sello comunitario ni el admin (ADR-004, D10).
+    InvalidRecipient = 10,
+    /// Todavía no pasan los 90 días de espera del cambio sin llave.
+    ChangeNotReady = 11,
+    /// No hay un cambio de cuenta de pago pendiente para esta artesana.
+    RecipientChangeNotFound = 12,
+}
+
+/// Cambio de cuenta de pago pedido sin la llave de la artesana (#137).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingRecipientChange {
+    pub recipient: Address,
+    pub requested_at: u64,
 }
 
 #[contracttype]
@@ -51,11 +71,19 @@ pub enum DataKey {
     CommunalTequioTreasury,
     Item(BytesN<32>),
     AllowedToken(Address),
+    /// Cuenta que recibe las regalías futuras de una artesana. Si no existe, es ella misma.
+    RoyaltyRecipient(Address),
+    /// Cambio de cuenta de pago pendiente de una artesana (uno a la vez).
+    PendingRecipientChange(Address),
+    /// Sellos comunitarios que han avalado piezas de una artesana: nunca pueden cobrar su regalía.
+    CommunitySeals(Address),
 }
 
 /// Porcentajes oficiales del protocolo (ver `src/config/protocolFees.ts`).
 pub const ARTISAN_ROYALTY_BPS: i128 = 1_000; // 10.00 % regalía a la artesana original
 pub const TEQUIO_COMMUNAL_BPS: i128 = 200; // 2.00 % fondo comunitario (Tequio)
+/// Espera del cambio de cuenta de pago sin la llave de la artesana: 90 días (#137).
+pub const RECIPIENT_CHANGE_WAIT_SECONDS: u64 = 90 * 24 * 60 * 60;
 const TOTAL_BPS: i128 = 10_000;
 const TTL_THRESHOLD: u32 = 100_000;
 const TTL_EXTEND_TO: u32 = 500_000;
@@ -81,6 +109,57 @@ fn save_item(env: &Env, key: &DataKey, item: &CulturalHeritageItem) {
     env.storage()
         .instance()
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn set_persistent<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    key: &DataKey,
+    value: &V,
+) {
+    env.storage().persistent().set(key, value);
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn get_admin(env: &Env) -> Result<Address, RoyaltyError> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .ok_or(RoyaltyError::NotInitialized)
+}
+
+fn community_seals(env: &Env, artisan: &Address) -> Vec<Address> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::CommunitySeals(artisan.clone()))
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+/// La cuenta de pago nunca es el admin ni un sello comunitario de la artesana (ADR-004, D10).
+fn validate_recipient(
+    env: &Env,
+    artisan: &Address,
+    recipient: &Address,
+) -> Result<(), RoyaltyError> {
+    if *recipient == get_admin(env)? || community_seals(env, artisan).contains(recipient) {
+        return Err(RoyaltyError::InvalidRecipient);
+    }
+    Ok(())
+}
+
+fn royalty_recipient(env: &Env, artisan: &Address) -> Address {
+    env.storage()
+        .persistent()
+        .get(&DataKey::RoyaltyRecipient(artisan.clone()))
+        .unwrap_or_else(|| artisan.clone())
+}
+
+fn load_item(env: &Env, item_id: &BytesN<32>) -> Result<CulturalHeritageItem, RoyaltyError> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Item(item_id.clone()))
+        .ok_or(RoyaltyError::ItemNotFound)
 }
 
 #[contract]
@@ -153,6 +232,15 @@ impl PerpetualRoyaltiesContract {
         if env.storage().persistent().has(&item_key) {
             return Err(RoyaltyError::ItemAlreadyRegistered);
         }
+
+        // El sello no puede cobrar la regalía de esta artesana (D10). Si ella misma es el sello, no
+        // se anota: ella siempre puede recibir su propia regalía. La entrada se guarda siempre,
+        // porque también marca que la artesana ya registró una pieza (`set_royalty_recipient`).
+        let mut seals = community_seals(&env, &artisan);
+        if community_seal != artisan && !seals.contains(&community_seal) {
+            seals.push_back(community_seal.clone());
+        }
+        set_persistent(&env, &DataKey::CommunitySeals(artisan.clone()), &seals);
 
         let item = CulturalHeritageItem {
             item_id: item_id.clone(),
@@ -236,8 +324,9 @@ impl PerpetualRoyaltiesContract {
         // comprueba `la_reventa_falla_si_la_comunidad_no_puede_recibir`: ningún saldo cambia cuando
         // el segundo cobro falla.
         let seller = item.current_owner.clone();
+        let recipient = royalty_recipient(&env, &item.original_artisan);
         if token_client
-            .try_transfer(&buyer, &item.original_artisan, &artisan_royalty)
+            .try_transfer(&buyer, &recipient, &artisan_royalty)
             .is_err()
         {
             return Err(RoyaltyError::RecipientCannotReceive);
@@ -327,6 +416,136 @@ impl PerpetualRoyaltiesContract {
             return Err(RoyaltyError::Unauthorized);
         }
         env.deployer().update_current_contract_wasm(new_wasm_hash);
+        Ok(())
+    }
+
+    /// Cuenta que recibe las regalías futuras de la artesana (por defecto, ella misma).
+    pub fn get_royalty_recipient(env: Env, artisan: Address) -> Address {
+        royalty_recipient(&env, &artisan)
+    }
+
+    /// Cambio pendiente sin llave, si lo hay.
+    pub fn get_pending_recipient_change(
+        env: Env,
+        artisan: Address,
+    ) -> Option<PendingRecipientChange> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::PendingRecipientChange(artisan))
+    }
+
+    /// La artesana cambia de inmediato su cuenta de pago (por ejemplo, la de su hija). Solo ella
+    /// firma y solo si ya registró al menos una pieza. Si hay un cambio sin llave pendiente, se
+    /// descarta: ella sigue teniendo su llave.
+    pub fn set_royalty_recipient(
+        env: Env,
+        artisan: Address,
+        recipient: Address,
+    ) -> Result<(), RoyaltyError> {
+        artisan.require_auth();
+        if !env
+            .storage()
+            .persistent()
+            .has(&DataKey::CommunitySeals(artisan.clone()))
+        {
+            return Err(RoyaltyError::Unauthorized);
+        }
+        validate_recipient(&env, &artisan, &recipient)?;
+
+        set_persistent(
+            &env,
+            &DataKey::RoyaltyRecipient(artisan.clone()),
+            &recipient,
+        );
+        env.storage()
+            .persistent()
+            .remove(&DataKey::PendingRecipientChange(artisan.clone()));
+        env.events().publish(
+            (symbol_short!("royalty"), symbol_short!("rcpt_set")),
+            (artisan, recipient),
+        );
+        Ok(())
+    }
+
+    /// Pide cambiar la cuenta de pago sin la llave de la artesana (perdió sus tarjetas o falleció).
+    /// Firman el sello comunitario de la pieza y la cuenta nueva. Se aplica a la artesana original
+    /// de la pieza después de `RECIPIENT_CHANGE_WAIT_SECONDS`. Una nueva solicitud reemplaza a la
+    /// anterior y vuelve a empezar la espera.
+    pub fn request_recipient_change(
+        env: Env,
+        item_id: BytesN<32>,
+        new_recipient: Address,
+    ) -> Result<(), RoyaltyError> {
+        let item = load_item(&env, &item_id)?;
+        item.community_seal.require_auth();
+        if new_recipient == item.community_seal {
+            return Err(RoyaltyError::InvalidRecipient);
+        }
+        new_recipient.require_auth();
+        validate_recipient(&env, &item.original_artisan, &new_recipient)?;
+
+        let pending = PendingRecipientChange {
+            recipient: new_recipient.clone(),
+            requested_at: env.ledger().timestamp(),
+        };
+        set_persistent(
+            &env,
+            &DataKey::PendingRecipientChange(item.original_artisan.clone()),
+            &pending,
+        );
+        env.events().publish(
+            (symbol_short!("royalty"), symbol_short!("chg_req")),
+            (item.original_artisan, new_recipient, pending.requested_at),
+        );
+        Ok(())
+    }
+
+    /// La artesana cancela con su llave un cambio pendiente.
+    pub fn cancel_recipient_change(env: Env, item_id: BytesN<32>) -> Result<(), RoyaltyError> {
+        let item = load_item(&env, &item_id)?;
+        item.original_artisan.require_auth();
+
+        let key = DataKey::PendingRecipientChange(item.original_artisan.clone());
+        if !env.storage().persistent().has(&key) {
+            return Err(RoyaltyError::RecipientChangeNotFound);
+        }
+        env.storage().persistent().remove(&key);
+        env.events().publish(
+            (symbol_short!("royalty"), symbol_short!("chg_cncl")),
+            item.original_artisan,
+        );
+        Ok(())
+    }
+
+    /// Aplica el cambio pendiente cuando pasaron los 90 días. Cualquiera puede llamarla.
+    pub fn finalize_recipient_change(env: Env, item_id: BytesN<32>) -> Result<(), RoyaltyError> {
+        let item = load_item(&env, &item_id)?;
+        let key = DataKey::PendingRecipientChange(item.original_artisan.clone());
+        let pending: PendingRecipientChange = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(RoyaltyError::RecipientChangeNotFound)?;
+
+        let elapsed = env
+            .ledger()
+            .timestamp()
+            .saturating_sub(pending.requested_at);
+        if elapsed < RECIPIENT_CHANGE_WAIT_SECONDS {
+            return Err(RoyaltyError::ChangeNotReady);
+        }
+        validate_recipient(&env, &item.original_artisan, &pending.recipient)?;
+
+        set_persistent(
+            &env,
+            &DataKey::RoyaltyRecipient(item.original_artisan.clone()),
+            &pending.recipient,
+        );
+        env.storage().persistent().remove(&key);
+        env.events().publish(
+            (symbol_short!("royalty"), symbol_short!("chg_done")),
+            (item.original_artisan, pending.recipient),
+        );
         Ok(())
     }
 

@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{Client as TokenClient, StellarAssetClient},
     Env, IntoVal,
 };
@@ -72,6 +72,7 @@ struct Setup<'a> {
     admin: Address,
     token: Address,
     treasury: Address,
+    community: Address,
     artisan: Address,
     item_id: BytesN<32>,
 }
@@ -110,6 +111,7 @@ fn setup<'a>() -> Setup<'a> {
         admin,
         token,
         treasury,
+        community,
         artisan,
         item_id,
     }
@@ -677,4 +679,262 @@ fn el_traspaso_no_olvida_la_firma_de_la_artesana_duena() {
     let res = c.try_transfer_with_artisan_consent(&item_id, &nuevo_dueno, &Some(recibo));
     assert!(res.is_err(), "sin la firma de la artesana no hay traspaso");
     assert_eq!(c.get_item(&item_id).current_owner, artisan);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cuenta de pago de la regalía (#137)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn sin_configurar_la_cuenta_de_pago_es_la_artesana() {
+    let s = setup();
+    assert_eq!(s.client.get_royalty_recipient(&s.artisan), s.artisan);
+}
+
+#[test]
+fn una_cuenta_que_no_es_artesana_no_puede_poner_cuenta_de_pago() {
+    let s = setup();
+    let intruso = Address::generate(&s.env);
+    let destino = Address::generate(&s.env);
+    let res = s.client.try_set_royalty_recipient(&intruso, &destino);
+    assert_eq!(res, Err(Ok(RoyaltyError::Unauthorized)));
+    assert_eq!(s.client.get_royalty_recipient(&intruso), intruso);
+}
+
+#[test]
+fn poner_cuenta_de_pago_exige_la_firma_de_la_artesana() {
+    let s = setup();
+    let destino = Address::generate(&s.env);
+    s.client.set_royalty_recipient(&s.artisan, &destino);
+    let firmantes: std::vec::Vec<Address> = s.env.auths().iter().map(|(a, _)| a.clone()).collect();
+    assert_eq!(firmantes, std::vec![s.artisan.clone()]);
+}
+
+#[test]
+fn la_regalia_va_a_la_cuenta_de_pago_y_no_a_la_artesana() {
+    let s = setup();
+    let hija = Address::generate(&s.env);
+    s.client.set_royalty_recipient(&s.artisan, &hija);
+
+    // Primera venta (la artesana es la dueña): ella cobra la venta y su hija la regalía.
+    let primer_comprador = Address::generate(&s.env);
+    StellarAssetClient::new(&s.env, &s.token).mint(&primer_comprador, &10_000);
+    s.client
+        .execute_secondary_sale(&s.item_id, &primer_comprador, &s.token, &10_000);
+    let tk = TokenClient::new(&s.env, &s.token);
+    assert_eq!(tk.balance(&hija), 1_000);
+    assert_eq!(tk.balance(&s.artisan), 8_800);
+
+    // Reventa: la artesana ya no es dueña y no recibe nada; la regalía sigue yendo a su hija.
+    let segundo_comprador = Address::generate(&s.env);
+    StellarAssetClient::new(&s.env, &s.token).mint(&segundo_comprador, &20_000);
+    s.client
+        .execute_secondary_sale(&s.item_id, &segundo_comprador, &s.token, &20_000);
+    assert_eq!(tk.balance(&hija), 1_000 + 2_000);
+    assert_eq!(tk.balance(&s.artisan), 8_800);
+    assert_eq!(tk.balance(&primer_comprador), 17_600);
+}
+
+#[test]
+fn la_reventa_falla_si_la_cuenta_de_pago_no_puede_recibir() {
+    let s = setup();
+    let token_id = s.env.register(TokenDePrueba, ());
+    let token = TokenDePruebaClient::new(&s.env, &token_id);
+    s.client.set_allowed_token(&s.admin, &token_id, &true);
+    let hija = Address::generate(&s.env);
+    s.client.set_royalty_recipient(&s.artisan, &hija);
+
+    let buyer = Address::generate(&s.env);
+    token.mint(&buyer, &10_000);
+    token.block(&hija);
+
+    let res = s
+        .client
+        .try_execute_secondary_sale(&s.item_id, &buyer, &token_id, &10_000);
+    assert_eq!(res, Err(Ok(RoyaltyError::RecipientCannotReceive)));
+    assert_eq!(token.balance(&buyer), 10_000);
+    assert_eq!(token.balance(&s.artisan), 0);
+    assert_eq!(s.client.get_item(&s.item_id).current_owner, s.artisan);
+}
+
+#[test]
+fn la_cuenta_de_pago_no_puede_ser_el_sello_ni_el_admin() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_set_royalty_recipient(&s.artisan, &s.community),
+        Err(Ok(RoyaltyError::InvalidRecipient))
+    );
+    assert_eq!(
+        s.client.try_set_royalty_recipient(&s.artisan, &s.admin),
+        Err(Ok(RoyaltyError::InvalidRecipient))
+    );
+    assert_eq!(
+        s.client
+            .try_request_recipient_change(&s.item_id, &s.community),
+        Err(Ok(RoyaltyError::InvalidRecipient))
+    );
+    assert_eq!(
+        s.client.try_request_recipient_change(&s.item_id, &s.admin),
+        Err(Ok(RoyaltyError::InvalidRecipient))
+    );
+    assert_eq!(s.client.get_royalty_recipient(&s.artisan), s.artisan);
+}
+
+#[test]
+fn pedir_el_cambio_exige_la_firma_del_sello_y_de_la_cuenta_nueva() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    s.client.request_recipient_change(&s.item_id, &nueva);
+    let firmantes: std::vec::Vec<Address> = s.env.auths().iter().map(|(a, _)| a.clone()).collect();
+    assert!(firmantes.contains(&s.community));
+    assert!(firmantes.contains(&nueva));
+    assert!(!firmantes.contains(&s.artisan));
+}
+
+#[test]
+fn pedir_el_cambio_sin_la_firma_de_la_cuenta_nueva_falla() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    // Solo firma el sello comunitario.
+    s.env.mock_auths(&[MockAuth {
+        address: &s.community,
+        invoke: &MockAuthInvoke {
+            contract: &s.client.address,
+            fn_name: "request_recipient_change",
+            args: (s.item_id.clone(), nueva.clone()).into_val(&s.env),
+            sub_invokes: &[],
+        },
+    }]);
+    let res = s.client.try_request_recipient_change(&s.item_id, &nueva);
+    assert!(res.is_err());
+    assert_eq!(s.client.get_pending_recipient_change(&s.artisan), None);
+}
+
+#[test]
+fn pedir_el_cambio_sin_la_firma_del_sello_falla() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    // Solo firma la cuenta nueva.
+    s.env.mock_auths(&[MockAuth {
+        address: &nueva,
+        invoke: &MockAuthInvoke {
+            contract: &s.client.address,
+            fn_name: "request_recipient_change",
+            args: (s.item_id.clone(), nueva.clone()).into_val(&s.env),
+            sub_invokes: &[],
+        },
+    }]);
+    let res = s.client.try_request_recipient_change(&s.item_id, &nueva);
+    assert!(res.is_err());
+    assert_eq!(s.client.get_pending_recipient_change(&s.artisan), None);
+}
+
+#[test]
+fn finalizar_antes_de_90_dias_falla_y_despues_se_aplica() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    s.client.request_recipient_change(&s.item_id, &nueva);
+
+    // Un segundo antes de los 90 días todavía no.
+    s.env.ledger().with_mut(|l| {
+        l.timestamp = l
+            .timestamp
+            .saturating_add(RECIPIENT_CHANGE_WAIT_SECONDS - 1);
+    });
+    assert_eq!(
+        s.client.try_finalize_recipient_change(&s.item_id),
+        Err(Ok(RoyaltyError::ChangeNotReady))
+    );
+    assert_eq!(s.client.get_royalty_recipient(&s.artisan), s.artisan);
+
+    // A los 90 días cualquiera puede finalizar: no hace falta ninguna firma.
+    s.env.ledger().with_mut(|l| {
+        l.timestamp = l.timestamp.saturating_add(1);
+    });
+    s.env.mock_auths(&[]);
+    s.client.finalize_recipient_change(&s.item_id);
+    assert_eq!(s.client.get_royalty_recipient(&s.artisan), nueva);
+    assert_eq!(s.client.get_pending_recipient_change(&s.artisan), None);
+}
+
+#[test]
+fn la_artesana_cancela_durante_la_espera_y_la_cuenta_no_cambia() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    s.client.request_recipient_change(&s.item_id, &nueva);
+    s.client.cancel_recipient_change(&s.item_id);
+
+    s.env.ledger().with_mut(|l| {
+        l.timestamp = l.timestamp.saturating_add(RECIPIENT_CHANGE_WAIT_SECONDS);
+    });
+    assert_eq!(
+        s.client.try_finalize_recipient_change(&s.item_id),
+        Err(Ok(RoyaltyError::RecipientChangeNotFound))
+    );
+    assert_eq!(s.client.get_royalty_recipient(&s.artisan), s.artisan);
+}
+
+#[test]
+fn solo_la_artesana_puede_cancelar() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    s.client.request_recipient_change(&s.item_id, &nueva);
+    // Solo firma el sello: no basta para cancelar.
+    s.env.mock_auths(&[MockAuth {
+        address: &s.community,
+        invoke: &MockAuthInvoke {
+            contract: &s.client.address,
+            fn_name: "cancel_recipient_change",
+            args: (s.item_id.clone(),).into_val(&s.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(s.client.try_cancel_recipient_change(&s.item_id).is_err());
+    assert!(s.client.get_pending_recipient_change(&s.artisan).is_some());
+}
+
+#[test]
+fn cancelar_sin_cambio_pendiente_devuelve_error() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_cancel_recipient_change(&s.item_id),
+        Err(Ok(RoyaltyError::RecipientChangeNotFound))
+    );
+}
+
+#[test]
+fn el_cambio_de_cuenta_no_mueve_saldos() {
+    let s = setup();
+    let tk = TokenClient::new(&s.env, &s.token);
+    StellarAssetClient::new(&s.env, &s.token).mint(&s.artisan, &500);
+    let nueva = Address::generate(&s.env);
+    s.client.set_royalty_recipient(&s.artisan, &nueva);
+    assert_eq!(tk.balance(&s.artisan), 500);
+    assert_eq!(tk.balance(&nueva), 0);
+}
+
+#[test]
+fn los_cambios_de_cuenta_publican_eventos() {
+    let s = setup();
+    let nueva = Address::generate(&s.env);
+    let temas = |accion: soroban_sdk::Symbol| -> soroban_sdk::Vec<soroban_sdk::Val> {
+        (symbol_short!("royalty"), accion).into_val(&s.env)
+    };
+    let ultimo_tema = |s: &Setup| s.env.events().all().last().unwrap().1;
+
+    s.client.request_recipient_change(&s.item_id, &nueva);
+    assert_eq!(ultimo_tema(&s), temas(symbol_short!("chg_req")));
+
+    s.client.cancel_recipient_change(&s.item_id);
+    assert_eq!(ultimo_tema(&s), temas(symbol_short!("chg_cncl")));
+
+    s.client.request_recipient_change(&s.item_id, &nueva);
+    s.env.ledger().with_mut(|l| {
+        l.timestamp = l.timestamp.saturating_add(RECIPIENT_CHANGE_WAIT_SECONDS);
+    });
+    s.client.finalize_recipient_change(&s.item_id);
+    assert_eq!(ultimo_tema(&s), temas(symbol_short!("chg_done")));
+
+    s.client.set_royalty_recipient(&s.artisan, &s.artisan);
+    assert_eq!(ultimo_tema(&s), temas(symbol_short!("rcpt_set")));
 }
