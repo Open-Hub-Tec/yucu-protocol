@@ -15,4 +15,6 @@ export const PROTOCOL_FEES = {
   producerFeePct: 0,
   /** Comisión de plataforma: todavía no se cobra en el prototipo (ADR-004 D11). */
   platformFeePct: 0,
+  /** Trustless Work V1 protocol fee on testnet; it is charged on top of the artisan price. */
+  trustlessWorkFeePct: 0.3,
 } as const;

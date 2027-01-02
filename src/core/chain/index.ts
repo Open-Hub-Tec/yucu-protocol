@@ -26,9 +26,11 @@ import type {
 import { DeviceWallet, type DeviceWalletOptions } from './wallet/DeviceWallet';
 import { FreighterWallet, type FreighterApi } from './wallet/FreighterWallet';
 import { HttpSession, type HttpSessionOptions } from '../auth/session';
+import { TrustlessWorkEscrow, type TrustlessWorkEscrowOptions } from './testnet/TrustlessWorkEscrow';
 
 export * from './ports';
 export * from './wallet';
+export * from './testnet/TrustlessWorkEscrow';
 
 export interface Chain {
   wallets: {
@@ -99,4 +101,11 @@ export function useHttpSession(options: Omit<HttpSessionOptions, 'wallet'> = {})
   const session = new HttpSession({ ...options, wallet: () => chain.wallets.device });
   chain.session = session;
   return session;
+}
+
+/** Activa el escrow real de Trustless Work sobre el proxy seguro del servidor. */
+export function useTrustlessWorkEscrow(options?: TrustlessWorkEscrowOptions): TrustlessWorkEscrow {
+  const escrow = new TrustlessWorkEscrow(options);
+  chain.escrow = escrow;
+  return escrow;
 }
