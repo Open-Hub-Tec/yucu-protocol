@@ -21,3 +21,10 @@ docs/research/**/*.mp4
 docs/research/**/*.wav
 docs/ux-testing/**/*.pdf
 public/videos/
+
+# Semilla real de grupos y promotoras (#156): vive fuera del repositorio.
+# Solo entra al repo el ejemplo src/server/db/seed.ejemplo.json, con datos inventados.
+semilla.json
+semilla*.json
+# Almacén de fotos de los lotes (#156).
+fotos-lotes/

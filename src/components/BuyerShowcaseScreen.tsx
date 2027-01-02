@@ -1,10 +1,13 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { ProductItem, ScreenView } from '../types';
 import { ProductDetailModal } from './ProductDetailModal';
+import { DemoBadge } from './DemoBadge';
 import { startAudioRecording, LiveRecorderSession } from '../utils/audioRecorder';
 
 interface BuyerShowcaseScreenProps {
   products: ProductItem[];
+  /** De dónde viene el catálogo (#156): 'simulated' muestra <DemoBadge />. */
+  catalogoFuente?: 'simulated' | 'testnet';
   onNavigateScreen: (screen: ScreenView) => void;
   onSelectProductDetails?: (product: ProductItem) => void;
   onAddToCart: (
@@ -27,6 +30,7 @@ interface BuyerShowcaseScreenProps {
 
 export const BuyerShowcaseScreen: React.FC<BuyerShowcaseScreenProps> = ({
   products,
+  catalogoFuente,
   onNavigateScreen,
   onSelectProductDetails,
   onAddToCart,
@@ -279,6 +283,9 @@ export const BuyerShowcaseScreen: React.FC<BuyerShowcaseScreenProps> = ({
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#ffdbd1] text-[#3b0900]">
                 C1 Vitrina Comunitaria
               </span>
+              {catalogoFuente === 'simulated' && (
+                <DemoBadge detail="Catálogo de demostración: todavía no viene de la base de datos (#156)." />
+              )}
               <span className="text-xs text-[#424843]">Región Mixteca Oaxaqueña</span>
             </div>
             <h2 className="text-[22px] font-bold text-[#032517] leading-tight">

@@ -199,9 +199,9 @@ Cada una tiene su prueba: dos llamadas al mismo tiempo, y solo una gana (o los d
 
 ## 6. Migraciones, ambientes y borrado
 
-**Migraciones.** Archivos SQL numerados en `src/server/db/migrations/` (`001_grupos.sql`, `002_cuentas.sql`…). Nunca se edita una migración ya fusionada: se agrega otra. #156 escoge la herramienta para aplicarlas y la explica en el README del servidor. Una prueba lee las migraciones y falla si aparece una columna prohibida (sección 2): `nombre` solo se acepta en `grupos`.
+**Migraciones.** Archivos SQL numerados en `src/server/db/migrations/` (`001_grupos.sql`, `002_cuentas.sql`…). Nunca se edita una migración ya fusionada: se agrega otra. #156 escoge la herramienta para aplicarlas y la explica en el README del servidor. Lo elegido: **PostgreSQL autoalojable** con el controlador `pg` y un aplicador propio (`src/server/db/migrate.ts`) que registra cada archivo en la tabla `migraciones`; las instrucciones para el mantenedor están en la sección 9 de la [guía del servidor](./SERVIDOR.md), junto con las del script de semilla (`npm run db:seed`). Una prueba lee las migraciones y falla si aparece una columna prohibida (sección 2): `nombre` solo se acepta en `grupos`.
 
-**Quién crea cada tabla.** #156 crea la conexión, la herramienta de migraciones y las tablas `grupos`, `perfiles`, `lotes` y `productos`. Cada issue crea las suyas: `cuentas` y `contadores` (#94), `folios` (#92), `retos_sesion` (#157), `pedidos` (#96), `retiros` y `clientes_proveedor` (#146, o el primer equipo que conecte un proveedor real de retiros). Si #156 no se ha fusionado cuando abras tu PR, llega con la versión en memoria y dices qué tabla hará falta (guía del servidor, sección 5).
+**Quién crea cada tabla.** #156 crea la conexión, la herramienta de migraciones y las tablas `grupos`, `perfiles`, `lotes` y `productos`; también deja creadas `cuentas` y `folios` porque el script de semilla del piloto escribe en ellas. Cada issue crea las suyas: `contadores` (#94), `retos_sesion` (#157), `pedidos` (#96), `retiros` y `clientes_proveedor` (#146, o el primer equipo que conecte un proveedor real de retiros). Si #156 no se ha fusionado cuando abras tu PR, llega con la versión en memoria y dices qué tabla hará falta (guía del servidor, sección 5).
 
 **Ambientes.**
 
